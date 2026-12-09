@@ -15,7 +15,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { activate } from "../plugins/zcode-tps-monitor/extension.mjs";
+import { activate, deactivate } from "../plugins/zcode-tps-monitor/extension.mjs";
 import { bridgeRunning, ensureBridge, fetchBridgeSessions, pollBridge, serveBridge } from "../plugins/zcode-tps-monitor/scripts/lib/bridge.mjs";
 
 process.removeAllListeners("warning");
@@ -200,6 +200,7 @@ test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,�
   };
   const pushes = (id) => updates.filter((update) => update === id).length;
   t.after(() => {
+    deactivate();
     server.close();
     delete process.resourcesPath;
     delete process.env.TPS_BRIDGE_URL;
@@ -257,4 +258,60 @@ test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,�
     fs.readFileSync(logFile, "utf8"),
     /"event":"show","sessionId":"sess-remote","text":"70 tok\/s"\}\n\{"time":"[^"]+","event":"up","sessions":2\}/
   );
+});
+
+test("扩展停用:停掉桥接轮询,不再写已失效的上下文", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tps-bridge-stop-"));
+  const app = path.join(root, "app.asar");
+  fs.mkdirSync(app);
+  fs.writeFileSync(path.join(app, "package.json"), JSON.stringify({ version: "3.18.2" }));
+  Object.defineProperty(process, "resourcesPath", { value: root, configurable: true });
+
+  const lane = {
+    sessionId: "sess-live", cwd: "/home/u/proj", label: "proj", model: "fixture", status: "active", lastAt: Date.now(),
+    latest: null, turns: 3,
+    turn: {
+      requests: 2, rated: 2, ttftMs: 900, ttftAvgMs: 900, modelMs: 12_000, toolMs: 3_000,
+      firstAt: Date.now() - 30_000, lastAt: Date.now(), genMs: 9_000, totalOutput: 900, totalReasoning: 0,
+      tokPerSec: 100, peak: 120, current: true, totalMs: 30_000,
+    },
+    history: [100],
+    session: null,
+  };
+  let requests = 0;
+  const server = http.createServer((req, res) => {
+    requests += 1;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ sessions: [lane] }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  process.env.TPS_BRIDGE_URL = `http://127.0.0.1:${server.address().port}`;
+  delete process.env.TPS_BRIDGE;
+
+  const display = new Map();
+  const ctx = {
+    extension: { dataPath: path.join(root, "data") },
+    log: { warn() {} },
+    env: { onDidChange() {} },
+    commands: { register() {} },
+    views: { register() {}, async open() {} },
+    slots: { update(id, { text }, scope) { display.set(scope?.sessionId ?? scope, text); } },
+    workbench: { async visibleSessions() { return []; }, onDidChange() {} },
+    models: { onDidGenerate() {} },
+  };
+  t.after(() => {
+    deactivate();
+    server.close();
+    delete process.resourcesPath;
+    delete process.env.TPS_BRIDGE_URL;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await activate(ctx);
+  await waitFor(() => display.get("sess-live") === "100 tok/s");
+  deactivate();
+  const seen = requests;
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(requests, seen, "停用后不再轮询服务");
+  assert.equal(display.get("sess-live"), "100 tok/s", "停用不清空已写入的底栏");
 });

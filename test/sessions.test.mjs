@@ -108,8 +108,15 @@ test("每会话独立统计:同目录主会话与 actor 互不串数据,口径 m
   assert.equal(a.turn.requests, 2);
   assert.equal(a.turn.tokPerSec, 187.5);
   assert.equal(a.turns, 2, "终身轮数:更早一轮 + 本轮");
+  // 整轮用时拆分:泳道口径与单会话 queryTurn 一致(桥接卡片的模型/工具/TTFT 行靠这些字段)
+  assert.equal(a.turn.modelMs, 2650, "(500+450) + (1100+600)");
+  assert.equal(a.turn.toolMs, 1400, "两段之间的空档");
+  assert.equal(a.turn.ttftAvgMs, 525);
   const q = queryTurn("sA");
   assert.equal(q.turn.tokPerSec, a.turn.tokPerSec);
+  assert.equal(q.turn.modelMs, a.turn.modelMs);
+  assert.equal(q.turn.toolMs, a.turn.toolMs);
+  assert.equal(q.turn.ttftAvgMs, a.turn.ttftAvgMs);
   // actor:无 main 行 → 全部行口径,自己的 450 tok / 450 tok/s
   const ac = by.sActor;
   assert.equal(ac.session.totalOutput, 450);
