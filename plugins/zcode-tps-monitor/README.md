@@ -55,7 +55,6 @@
 | 悬浮条 | `dashboard/overlay.ps1` | Windows 桌面常驻文字悬浮条 |
 | 悬浮窗(macOS) | `dashboard/overlay/start-macos.sh` | 一键启动置顶常驻小窗:自动探测并以 nohup 拉起 17873 悬浮窗服务 → 未编译则现编译 → 前台运行 OverlayPanel;页面每秒刷新(生成中/空闲/无数据三态),面板 URL 参数可选(默认 `http://127.0.0.1:17873/`) |
 | 斜杠命令 | `/zcode-tps-monitor:tps` | 即时快照;`/zcode-tps-monitor:tps 10` 采样观察 10 秒 |
-| 技能 | `zcode-tps-monitor` | 用户询问速率/TPS 相关问题时自动触发 |
 | MCP 工具 | `tps_snapshot` / `tps_watch` | stdio MCP server(`mcp/tps-server.mjs`),供 agent 程序化取数 |
 | Stop 钩子 | `hooks/stop.mjs` | 更新本会话的状态文件，保留提问时间戳 |
 | 统计格式配置 | `~/.zcode/tps-monitor.config.json` | `statsFormat` 用于手动查询的文本和卡片样式 |
@@ -132,7 +131,6 @@ zcode-tps-monitor/
 ├── commands/tps.md             # /zcode-tps-monitor:tps
 ├── commands/dashboard.md       # /zcode-tps-monitor:dashboard
 ├── commands/tps-doctor.md      # /zcode-tps-monitor:tps-doctor
-├── skills/zcode-tps-monitor/SKILL.md  # 自动触发技能
 ├── hooks/hooks.json            # 钩子注册(SessionStart + UserPromptSubmit + Stop)
 ├── hooks/session-start.mjs     # 会话启动:记录会话 ID(分文件+全局)
 ├── hooks/prompt-submit.mjs     # 每轮:记录提问时刻(分文件+全局)
