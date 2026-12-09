@@ -4,8 +4,8 @@
 
 [简体中文](README.md) · **[English](README.en.md)**
 
-[![CI](https://github.com/shy3130/zcode-tps-monitor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shy3130/zcode-tps-monitor/actions/workflows/ci.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/shy3130/zcode-tps-monitor)](https://github.com/shy3130/zcode-tps-monitor/releases/latest)
+[![CI](https://github.com/lblblong/zcode-tps-monitor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lblblong/zcode-tps-monitor/actions/workflows/ci.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/lblblong/zcode-tps-monitor)](https://github.com/lblblong/zcode-tps-monitor/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **A session token rate monitor for ZCode Desktop.** See live `tok/s` for the current session at the bottom of the composer. Hover to view turn statistics, or click to open the multi-session dashboard.
@@ -14,8 +14,8 @@
 
 ## Features
 
-- **Native composer status.** See the estimated rate during generation and the rate of the most recent completed request. Completed rates are saved per session and restored when you switch sessions or restart ZCode.
-- **Hover statistics.** View the session's turn count, the number of request segments, a sparkline of the last 8 segment rates, time to first token, output and reasoning tokens, peak and average rates, and elapsed times.
+- **Native composer status.** See the estimated rate during generation and the current turn's average once it completes; before the turn has a valid sample, the composer shows the most recent segment's saved rate. Completed rates are saved per session and restored when you switch sessions or restart ZCode.
+- **Hover statistics.** View the session's turn and step counts, model time, tool time, average TTFT, and whole-turn output speed (TPS).
 - **Multi-session dashboard.** See sessions from the last 24 hours, cumulative usage, and rate charts. Select a session to pin its details, or return to following the latest session. The dashboard supports light and dark themes.
 - **Chinese and English.** The tooltip and built-in dashboard follow the ZCode interface language and update immediately when it changes. Choose **System default** in ZCode to follow the operating system language.
 
@@ -58,11 +58,11 @@ The dashboard screenshots use demo data. Click an image to enlarge it.
 Open a workspace in ZCode and run the following commands in a session to install the plugin at user scope.
 
 ```text
-/plugin marketplace add shy3130/zcode-tps-monitor
+/plugin marketplace add lblblong/zcode-tps-monitor#wsl-bridge
 /plugin install zcode-tps-monitor@tps-local-marketplace
 ```
 
-You can also go to **Settings → Plugins → Create → Add marketplace**, enter `shy3130/zcode-tps-monitor`, and install **ZCode TPS Monitor**. [ZCode plugin documentation](https://zcode.z.ai/en/docs/plugin)
+You can also go to **Settings → Plugins → Create → Add marketplace**, enter `lblblong/zcode-tps-monitor#wsl-bridge`, and install **ZCode TPS Monitor**. [ZCode plugin documentation](https://zcode.z.ai/en/docs/plugin)
 
 ### Update
 
@@ -73,7 +73,7 @@ Refresh the GitHub marketplace source, then update the installed plugin.
 /plugin update zcode-tps-monitor@tps-local-marketplace
 ```
 
-Restart ZCode to load the new version. See [GitHub Releases](https://github.com/shy3130/zcode-tps-monitor/releases) and the [changelog](CHANGELOG.md) for changes.
+Restart ZCode to load the new version. See [GitHub Releases](https://github.com/lblblong/zcode-tps-monitor/releases) and the [changelog](CHANGELOG.md) for changes.
 
 ## Usage
 
@@ -92,12 +92,12 @@ You can also call `/tps` and `/tps-doctor` by their full names, `/zcode-tps-moni
 
 | Metric | How it is calculated |
 | --- | --- |
-| Composer `tok/s` | The request rate reported by ZCode. The plugin shows an estimate during generation and saves the request rate when it completes. |
+| Composer `tok/s` | During generation, the live estimate reported by ZCode. Once the request completes, the current turn's average, matching the tooltip's “Output speed (TPS)”. Before the turn has a valid sample, the composer falls back to the most recent segment's saved rate. |
 | Time to first token and net generation | Time to first token measures the delay from the start of the first request segment to its first token. Net generation adds the time from the first token to completion for each segment. Durations under one second are displayed in milliseconds. |
 | Total time | Usually measured from the turn's prompt until the last segment completes. Includes the initial wait for the first token and time spent running tools between segments. |
 | Peak and average | A segment's rate is its output plus reasoning tokens divided by its net generation time in seconds. The peak is the highest valid segment rate. The average divides the total tokens from valid segments by their combined net generation time. |
 
-Peak and average rates use valid segments with at least **200 ms** of net generation. Shorter segments still contribute to the segment and token counts and to measurable net generation time. The tooltip shows “Sample too short” when there are no valid samples. The composer and tooltip shorten large numbers with `k/M/B` for thousands, millions, and billions. Calculations use the original values.
+Peak and average rates use valid segments with at least **200 ms** of net generation. Shorter segments still contribute to the segment and token counts and to measurable net generation time. All `tok/s` values are rounded to integers, including `k/M/B` abbreviations, which carry no decimal places. Calculations use the original values. Peak, average, and sparkline details remain available in the dashboard and `/tps` output.
 
 ## Configuration
 
@@ -109,23 +109,23 @@ Peak and average rates use valid segments with at least **200 ms** of net genera
 
 **Why does the composer show `— tok/s`?** The current session has no saved rate. Send a request and the indicator will update when it receives rate data.
 
-**Why does the composer rate differ from the tooltip average?** The composer shows a single request rate. The tooltip average aggregates the segments in the turn that meet the sampling threshold.
+**Does the composer match the tooltip's output speed?** Yes. The tooltip's “Output speed (TPS)” is the weighted average of the turn's valid segments, and the idle composer shows the same value. During generation, the composer shows the live estimate. For a brief moment before statistics load, or when the turn has no valid sample, the composer falls back to the most recent segment's saved rate.
 
 **Why is the indicator missing after installation?** Check the ZCode version and make sure the plugin is enabled. Restart ZCode and send a new request. Run `/tps-doctor` to check the environment.
 
-**Why does the composer stay at `— tok/s` in a WSL remote workspace?** When ZCode Desktop runs on Windows and the sessions run in WSL, only local workspace sessions are registered with extensions. Remote sessions rely on the bridge: the hooks in WSL start the dashboard server, and the desktop extension polls it once a second and shows each session's rate. The bridge is on by default under WSL, and the plugin has to be installed on both the WSL and Windows sides; it takes effect after the next message. There is no live estimate: while a request is streaming, the composer shows the most recently completed request. Set `TPS_BRIDGE=0` to turn the bridge off.
+**Why does the composer stay at `— tok/s` in a WSL remote workspace?** When ZCode Desktop runs on Windows and the sessions run in WSL, only local workspace sessions are registered with extensions. Remote sessions rely on the bridge: the hooks in WSL start the dashboard server, and the desktop extension polls it once a second and shows each session's rate. The bridge is on by default under WSL, and the plugin has to be installed on both the WSL and Windows sides; it takes effect after the next message. There is no live estimate: the composer shows the average of the turn's completed segments, falling back to the most recent segment when the turn has no valid sample yet. Set `TPS_BRIDGE=0` to turn the bridge off.
 
 ## Development and contributing
 
 ```bash
-git clone https://github.com/shy3130/zcode-tps-monitor.git
+git clone --branch wsl-bridge https://github.com/lblblong/zcode-tps-monitor.git
 cd zcode-tps-monitor
 node --test
 ```
 
 CI runs the tests on macOS, Windows, and Linux with Node.js 22 and 24. For local debugging, add the repository root as a local directory in the ZCode marketplace. The [plugin development guide (Chinese)](plugins/zcode-tps-monitor/README.md) covers the directory layout, CLI commands, and dashboard debugging.
 
-Issues and pull requests are welcome. Include your ZCode, plugin, and Node.js versions along with steps to reproduce the problem. [Report an issue](https://github.com/shy3130/zcode-tps-monitor/issues)
+Issues and pull requests are welcome. Include your ZCode, plugin, and Node.js versions along with steps to reproduce the problem. [Report an issue](https://github.com/lblblong/zcode-tps-monitor/issues)
 
 ## License
 

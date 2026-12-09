@@ -4,67 +4,63 @@ import { snapshot } from "./scripts/lib/collect-core.mjs";
 import { bridgeLastError, fetchBridgeSessions, pollBridge } from "./scripts/lib/bridge.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
-const compactNumbers = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-const compact = (value) => compactNumbers.format(value).replace(/K$/, "k");
-const rateValue = (value) => value < 1000 ? value.toFixed(1) : compact(value);
+// 速率只展示整数:千以下四舍五入,千以上沿用 k/M/B 缩写但不再保留小数位。
+const compactRates = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
+const rateValue = (value) => {
+  const rounded = Math.round(value);
+  return rounded < 1000 ? String(rounded) : compactRates.format(rounded).replace(/K$/, "k");
+};
 const countText = (value) => value == null ? "—" : numbers.format(value);
-const englishCount = (value, noun) => `${countText(value)} ${noun}${value === 1 ? "" : "s"}`;
-const seconds = (ms, unit) => ms == null ? "—" : `${(ms / 1000).toFixed(1)} ${unit}`;
-const netTime = (ms, copy) => ms > 0 && ms < 1000 ? `${ms} ${copy.milliseconds}` : seconds(ms || null, copy.seconds);
-const bolt = "⚡\uFE0F";
 // 桥接轮询:取到数据每秒一次;探不到服务(会话主机不是远端、钩子还没跑过)时 5 秒一次
 const BRIDGE_INTERVAL_MS = 1000;
 const BRIDGE_RETRY_MS = 5000;
 
 const chinese = {
-  live: "流式估算",
-  last: "最近一段",
-  turns: (count) => `会话 ${countText(count)} 轮`,
-  segments: (count, current) => `${current ? "本轮" : "最近一轮"} ${countText(count)} 段`,
-  waiting: "本轮等待请求完成",
-  empty: "暂无请求统计",
-  trend: "走势",
-  output: "输出",
-  reasoning: "思考",
-  peak: "峰值",
-  avg: "均速",
-  tooShort: "样本过短",
-  first: "首字",
-  net: "净生成",
-  total: "总用时",
-  seconds: "秒",
-  milliseconds: "毫秒",
+  header: "会话统计",
+  steps: (turns, steps) => `${countText(turns)} 轮 ${countText(steps)} 步`,
+  model: "模型用时",
+  tool: "工具调用用时",
+  ttft: "首 token 平均（TTFT）",
+  tps: "输出速度（TPS）",
   open: "📊 点击打开监控面板 →",
-  // Pad labels to four CJK widths so the values line up in one column.
-  stats: (groups) => groups.flat().map(([label, value]) => label.padEnd(4, "\u3000") + value),
-  noSample: () => [[chinese.peak, chinese.tooShort], [chinese.avg, chinese.tooShort]],
+  seconds: (ms) => `${(ms / 1000).toFixed(1)}秒`,
+  minutes: (minutes, seconds) => seconds ? `${minutes}分${seconds}秒` : `${minutes}分`,
 };
 
 const english = {
-  live: "Live estimate",
-  last: "Last segment",
-  turns: (count) => englishCount(count, "turn"),
-  segments: (count, current) => `${englishCount(count, "segment")} ${current ? "this" : "last"} turn`,
-  waiting: "Waiting for request to finish",
-  empty: "No request stats",
-  trend: "Trend",
-  output: "Output",
-  reasoning: "Reasoning",
-  peak: "Peak",
-  avg: "Avg",
-  tooShort: "Sample too short",
-  first: "TTFT",
-  net: "Net gen",
-  total: "Total",
-  seconds: "s",
-  milliseconds: "ms",
+  header: "Session stats",
+  steps: (turns, steps) => `${countText(turns)} ${turns === 1 ? "turn" : "turns"} · ${countText(steps)} ${steps === 1 ? "step" : "steps"}`,
+  model: "Model time",
+  tool: "Tool time",
+  ttft: "Avg TTFT",
+  tps: "Output speed (TPS)",
   open: "📊 Open TPS monitor →",
-  // Proportional Latin text cannot line up, so each group stays on one line.
-  stats: (groups) => groups.map((group) => group.map(([label, value, separator = " "]) => label + separator + value).join(" · ")),
-  noSample: () => [[`${english.peak} / ${english.avg}`, english.tooShort, " · "]],
+  seconds: (ms) => `${(ms / 1000).toFixed(1)}s`,
+  minutes: (minutes, seconds) => seconds ? `${minutes}m ${seconds}s` : `${minutes}m`,
 };
 
 const copyForLocale = (locale) => /^zh(?:[-_]|$)/i.test(locale) ? chinese : english;
+
+function durationText(ms, copy) {
+  if (ms == null || !Number.isFinite(ms)) return "—";
+  if (ms < 60_000) return copy.seconds(ms);
+  const totalSeconds = Math.round(ms / 1000);
+  return copy.minutes(Math.floor(totalSeconds / 60), totalSeconds % 60);
+}
+
+// 纯文本 tooltip 没有表格能力:按 CJK 双宽估算列宽,用空格把数值推到右侧。
+function displayWidth(text) {
+  let width = 0;
+  for (const char of text) {
+    width += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/u.test(char) ? 2 : 1;
+  }
+  return width;
+}
+
+function panelLine(label, value, width) {
+  const gap = Math.max(1, width - displayWidth(label) - displayWidth(value));
+  return label + " ".repeat(gap) + value;
+}
 
 // Fit a card in the 200-character slot without cutting a value or the monitor action.
 function fitLines(lines, open) {
@@ -78,29 +74,19 @@ function fitLines(lines, open) {
 
 // ZCode closes the tooltip whenever its content grows taller under the pointer, so the
 // card always has the same rows: a value that does not exist yet shows "—".
-function rateTooltip(text, summary, rateLabel, copy) {
-  const { sessionTurns, turn, current } = summary ?? {};
+function statsTooltip(summary, copy) {
+  const { sessionTurns, turn } = summary ?? {};
   const dash = "—";
-  const tokens = (count) => turn ? `${compact(count)} tok` : dash;
-  const rate = (value) => `${rateValue(value)} tok/s`;
-  const spark = copy.stats([[[copy.trend, turn?.spark || dash]]]);
-  let lines = [
-    `${bolt} ${rateLabel ? `${text} · ${rateLabel}` : text}`,
-    turn ? `${copy.turns(sessionTurns)} · ${copy.segments(turn.requests, current)}` : `${copy.turns(sessionTurns)} · ${current ? copy.waiting : copy.empty}`,
-    "",
-    ...spark,
-    // Groups of [label, value]; copy.stats lays them out for the locale.
-    ...copy.stats([
-      [[copy.output, tokens(turn?.totalOutput)], [copy.reasoning, turn?.totalReasoning > 0 ? tokens(turn.totalReasoning) : dash]],
-      turn?.rated > 0 ? [[copy.peak, rate(turn.peak)], [copy.avg, rate(turn.tokPerSec)]] : turn ? copy.noSample() : [[copy.peak, dash], [copy.avg, dash]],
-      [[copy.first, seconds(turn?.ttftMs, copy.seconds)], [copy.net, netTime(turn?.genMs, copy)]],
-      [[copy.total, seconds(turn?.totalMs, copy.seconds)]],
-    ]),
+  const width = 28;
+  const row = (label, value) => panelLine(label, value ?? dash, width);
+  const lines = [
+    panelLine(copy.header, copy.steps(sessionTurns, turn?.requests), width),
+    "─".repeat(24),
+    row(copy.model, durationText(turn?.modelMs, copy)),
+    row(copy.tool, durationText(turn?.toolMs, copy)),
+    row(copy.ttft, durationText(turn?.ttftAvgMs, copy)),
+    row(copy.tps, turn?.tokPerSec == null ? dash : `${rateValue(turn.tokPerSec)} tok/s`),
   ];
-  // A long English card drops the sparkline before it drops any statistic. Judge by the longer
-  // headline so the row count stays the same when the live rate becomes the last rate.
-  const length = (headline) => [headline, ...lines.slice(1), "", copy.open].join("\n").length;
-  if (length(`${bolt} ${text} · ${copy.live}`) > 200) lines = lines.filter((line) => !spark.includes(line));
   return fitLines(lines, copy.open);
 }
 
@@ -135,10 +121,12 @@ export async function activate(ctx) {
 
   function show(sessionId) {
     const estimate = estimates.get(sessionId);
-    const rate = estimate?.rate ?? completed.get(sessionId);
+    const summary = summaries.get(sessionId);
+    // 空闲时默认显示本轮均速(与悬停卡片一致);本轮还没有有效样本时回退到最近一段读数。
+    const average = summary?.turn?.tokPerSec ?? null;
+    const rate = estimate?.rate ?? average ?? completed.get(sessionId);
     const text = rate == null ? "— tok/s" : `${rateValue(rate)} tok/s`;
-    const rateLabel = estimate ? copy.live : rate == null ? "" : copy.last;
-    const tooltip = rateTooltip(text, summaries.get(sessionId), rateLabel, copy);
+    const tooltip = statsTooltip(summary, copy);
     ctx.slots.update("tps", { text, tooltip }, sessionId ? { sessionId } : "app");
   }
 
@@ -199,15 +187,14 @@ export async function activate(ctx) {
     } catch {}
   }
   async function showBridge() {
-    const { sparkBars } = await import("./scripts/token-rate.mjs");
     for (const lane of bridgeLanes) {
       // 工作台里的会话由生成事件驱动,桥接不抢
       if (workbench.has(lane.sessionId)) continue;
-      const rate = lane.latest?.tokPerSec;
+      const average = lane.turn?.tokPerSec ?? null;
+      const rate = average ?? lane.latest?.tokPerSec;
       const text = rate == null ? "— tok/s" : `${rateValue(rate)} tok/s`;
-      const turn = lane.turn && { ...lane.turn, spark: sparkBars(lane.history.slice(-8)) };
-      const summary = { sessionTurns: lane.turns, turn, current: turn?.current === true };
-      const tooltip = rateTooltip(text, summary, rate == null ? "" : copy.last, copy);
+      const summary = { sessionTurns: lane.turns, turn: lane.turn ?? null };
+      const tooltip = statsTooltip(summary, copy);
       const previous = bridgeShown.get(lane.sessionId);
       if (previous?.text === text && previous.tooltip === tooltip) continue;
       ctx.slots.update("tps", { text, tooltip }, { sessionId: lane.sessionId });

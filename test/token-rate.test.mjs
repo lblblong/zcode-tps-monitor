@@ -48,7 +48,7 @@ const { DatabaseSync } = await import("node:sqlite");
   db.close();
 }
 
-const { query, queryTurn, formatLine, formatTurnLine, formatTurnTable, buildTurnCard, fmtCompact, fmtNum } = await import(pathToFileURL(path.join(PLUGIN, "scripts", "token-rate.mjs")).href);
+const { query, queryTurn, formatLine, formatTurnLine, formatTurnTable, buildTurnCard, fmtCompact, fmtNum, fmtRate } = await import(pathToFileURL(path.join(PLUGIN, "scripts", "token-rate.mjs")).href);
 
 // --- 换算规则 ---
 test("fmtCompact 分档:<1k 原始、1k~1w 一位小数、1w~100w 取整 k、≥100w 一位小数 M", () => {
@@ -65,6 +65,13 @@ test("fmtNum 千分位", () => {
   assert.equal(fmtNum(2762), "2,762");
   assert.equal(fmtNum(128643), "128,643");
   assert.equal(fmtNum(275), "275");
+});
+
+test("fmtRate 速率取整:不展示小数点", () => {
+  assert.equal(fmtRate(154.3), "154");
+  assert.equal(fmtRate(154.6), "155");
+  assert.equal(fmtRate(187.5), "188");
+  assert.equal(fmtRate(null), "-");
 });
 
 test("速率含思考 token:600 = (500+100)/1s", () => {
@@ -109,12 +116,15 @@ test("本轮统计:按最新 turn_id 圈定,多段加权速率", () => {
   // 加权:有效段 300 tok / 1600ms → 187.5(总产出/总生成时长,非各段速率均值)
   assert.equal(r.turn.tokPerSec, 187.5);
   assert.equal(r.turn.peak, 200);
+  assert.equal(r.turn.modelMs, 2800);          // (450+500) + (100+50) + (600+1100)
+  assert.equal(r.turn.toolMs, 1250);           // 段间空档 450 + 800
+  assert.equal(r.turn.ttftAvgMs, 383);         // (450+100+600)/3
   assert.equal(r.session.samples, 4);          // 会话累计仍是全会话口径
 });
 
 test("本轮文案:默认引用块结构(速率加粗、段数在首字后、· 分隔、净/总在累计后)", () => {
   const line = formatTurnLine(queryTurn("s1"));
-  assert.match(line, /⚡ \*\*187\.5 tok\/s\*\*/, "quote 默认加粗");
+  assert.match(line, /⚡ \*\*188 tok\/s\*\*/, "quote 默认加粗,速率取整");
   assert.match(line, /首字 0\.5s · 3 段 · 输出/, "段数紧跟首字");
   assert.match(line, /输出 320 tok · 峰 200/);
   assert.match(line, /累计 1\.8k .*净 [\d.]+s \/ 总 [\d.]+s/, "净/总在累计之后");
@@ -138,7 +148,7 @@ test("本轮表格:三行 GFM、八列齐全、速率加粗、无数据时为空
   assert.equal(rows.length, 3, "表头 + 分隔 + 数据行");
   assert.match(rows[0], /^\| ⚡ 本轮 \| 走势 \| 首字 \| 输出 \| 峰值 \| 净 \/ 总 \| 会话累计 \| ⏱ \|$/);
   assert.match(rows[1], /^\|:---:\|:---:\|:---:\|:---:\|:---:\|:---:\|:---:\|:---:\|$/);
-  assert.match(rows[2], /\*\*187\.5\*\* tok\/s/);
+  assert.match(rows[2], /\*\*188\*\* tok\/s/);
   assert.match(rows[2], /▂▇▃ ×3/, "走势单元格(注入 spark)");
   assert.match(rows[2], /1\.8k tok/);
   assert.equal(formatTurnTable({ turn: null }), "");
@@ -149,7 +159,7 @@ test("本轮卡片:静态片段、竖条数=spark 段数、主题变量、无 tu
   const card = buildTurnCard(r);
   assert.equal(buildTurnCard({ turn: null }), "");
   assert.match(card, /id="tps-turn-stats"/);
-  assert.match(card, /class="viz-stat-value tabular-nums">187\.5</);
+  assert.match(card, /class="viz-stat-value tabular-nums">188</);
   assert.match(card, /var\(--viz-series-1\)/);
   assert.match(card, /首字|输出|累计|净 \/ 总|时刻/);
   assert.ok(!card.includes("<script"), "全静态,无内联脚本");

@@ -426,7 +426,7 @@ const fmtCompact = (n) => {
 const fmtNum = (n) => (n == null ? "--" : Number(n).toLocaleString("en-US"));
 const hhmmss = (t) => new Date(t).toLocaleTimeString(language, { hourCycle: "h23" });
 const hhmm = (t) => hhmmss(t).slice(0, 5);
-const rate1 = (v) => (v == null ? "--" : Number(v).toFixed(1));
+const rate1 = (v) => (v == null ? "--" : String(Math.round(Number(v))));
 const withUnit = (value, unit) => unit ? value + "<i>" + unit + "</i>" : String(value);
 
 // 值变化时轻弹一下(只动 transform/opacity,数字扫读定位用)

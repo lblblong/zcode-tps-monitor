@@ -145,7 +145,7 @@
     if (t && (t.tokPerSec != null || t.totalOutput != null)) src = t;
     else if (l) src = l;
     if (src) {
-      $("num").textContent = src.tokPerSec != null ? src.tokPerSec : "--";
+      $("num").textContent = src.tokPerSec != null ? Math.round(src.tokPerSec) : "--";
       $("num").className = src.tokPerSec != null ? "num" : "num off";
       $("scope").textContent = src === t ? "本轮" : "上轮";
     } else {

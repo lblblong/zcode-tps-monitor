@@ -142,7 +142,8 @@ test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,�
     latest: { model: "fixture", outputTokens: 1200, reasoningTokens: 0, ttftMs: 2100, genMs: 15000, tokPerSec: 80, completedAt: now },
     turns: 7,
     turn: {
-      requests: 3, rated: 3, ttftMs: 2100, firstAt: now - 52_000, lastAt: now, genMs: 40000,
+      requests: 3, rated: 3, ttftMs: 2100, ttftAvgMs: 2100, firstAt: now - 52_000, lastAt: now, genMs: 40000,
+      modelMs: 42_100, toolMs: 9_900,
       totalOutput: 3600, totalReasoning: 0, tokPerSec: 90, peak: 120, current: true, totalMs: 52000,
     },
     history: [100, 110, 120],
@@ -206,24 +207,29 @@ test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,�
 
   await activate(ctx);
   await waitFor(() => display.get("sess-remote"));
-  assert.equal(display.get("sess-remote"), "80.0 tok/s");
+  assert.equal(display.get("sess-remote"), "90 tok/s");
   const tooltip = tooltips.get("sess-remote");
-  assert.match(tooltip, /^⚡\uFE0F 80\.0 tok\/s · 最近一段\n会话 7 轮 · 本轮 3 段\n/);
-  assert.match(tooltip, /走势\u3000{2}▁▅█\n/);
-  assert.match(tooltip, /峰值\u3000{2}120\.0 tok\/s\n均速\u3000{2}90\.0 tok\/s\n/);
-  assert.match(tooltip, /首字\u3000{2}2\.1 秒\n净生成\u3000{1}40\.0 秒\n总用时\u3000{1}52\.0 秒\n/);
-  assert.equal(display.get("sess-local"), "— tok/s", "工作台里的会话由生成事件驱动,桥接不覆盖");
+  assert.match(tooltip, /会话统计\s+7 轮 3 步/);
+  assert.match(tooltip, /模型用时\s+42\.1秒/);
+  assert.match(tooltip, /工具调用用时\s+9\.9秒/);
+  assert.match(tooltip, /首 token 平均（TTFT）\s+2\.1秒/);
+  assert.match(tooltip, /输出速度（TPS）\s+90 tok\/s/);
+  assert.equal(display.get("sess-local"), "300 tok/s", "工作台里的会话由本机均速驱动,桥接的 999 不覆盖");
   assert.equal(pushes("sess-remote"), 1);
 
   // 同一条数据轮询多少次都不重复写;速率变了才再写一次
   remote.latest = { ...remote.latest, tokPerSec: 90.5 };
-  await waitFor(() => display.get("sess-remote") === "90.5 tok/s");
+  remote.turn = { ...remote.turn, tokPerSec: 90.5 };
+  await waitFor(() => display.get("sess-remote") === "91 tok/s");
   assert.equal(pushes("sess-remote"), 2);
 
   // 切换语言:用新语言把桥接会话重写一遍
   changeLocale({ locale: "en-US" });
-  await waitFor(() => /^⚡\uFE0F 90\.5 tok\/s · Last segment\n7 turns · 3 segments this turn\n/.test(tooltips.get("sess-remote")));
-  assert.match(tooltips.get("sess-remote"), /TTFT 2\.1 s · Net gen 40\.0 s\nTotal 52\.0 s\n/);
+  await waitFor(() => /Session stats\s+7 turns · 3 steps/.test(tooltips.get("sess-remote")));
+  assert.match(tooltips.get("sess-remote"), /Model time\s+42\.1s/);
+  assert.match(tooltips.get("sess-remote"), /Tool time\s+9\.9s/);
+  assert.match(tooltips.get("sess-remote"), /Avg TTFT\s+2\.1s/);
+  assert.match(tooltips.get("sess-remote"), /Output speed \(TPS\)\s+91 tok\/s/);
 
   // 排障日志默认不写:连上、写入都没留下文件
   const logFile = path.join(data, "bridge.debug.log");
@@ -234,7 +240,7 @@ test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,�
   failing = true;
   await waitFor(() => failedRequests > 0);
   await waitFor(() => /"event":"down","sessions":0,"error":"HTTP 500"/.test(fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : ""));
-  assert.equal(display.get("sess-remote"), "90.5 tok/s");
+  assert.equal(display.get("sess-remote"), "91 tok/s");
 
   // 内置面板:远端泳道并入本机泳道,按最近活动排序,聚焦当前会话
   const panel = await views.get("dashboard").tools.sessions.run(undefined, { view: { sessionId: "sess-remote" } });
@@ -244,10 +250,11 @@ test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,�
 
   // 服务恢复、速率变了:重新连上并再写一次
   remote.latest = { ...remote.latest, tokPerSec: 70 };
+  remote.turn = { ...remote.turn, tokPerSec: 70 };
   failing = false;
-  await waitFor(() => display.get("sess-remote") === "70.0 tok/s");
+  await waitFor(() => display.get("sess-remote") === "70 tok/s");
   assert.match(
     fs.readFileSync(logFile, "utf8"),
-    /"event":"show","sessionId":"sess-remote","text":"70\.0 tok\/s"\}\n\{"time":"[^"]+","event":"up","sessions":2\}/
+    /"event":"show","sessionId":"sess-remote","text":"70 tok\/s"\}\n\{"time":"[^"]+","event":"up","sessions":2\}/
   );
 });

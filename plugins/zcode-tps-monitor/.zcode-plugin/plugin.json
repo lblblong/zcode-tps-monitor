@@ -1,6 +1,6 @@
 {
   "name": "zcode-tps-monitor",
-  "version": "0.11.16",
+  "version": "0.11.16-wsl.2",
   "description": "Shows the current session's tok/s live at the bottom of the ZCode Desktop composer; also provides /tps stats, a multi-session dashboard, and MCP tools. Requires ZCode 3.18.2+.",
   "description_i18n": {
     "en": "Shows the current session's tok/s live at the bottom of the ZCode Desktop composer; also provides /tps stats, a multi-session dashboard, and MCP tools. Requires ZCode 3.18.2+.",
@@ -20,34 +20,53 @@
   "commands": "commands",
   "skills": "skills",
   "extension": {
-    "engines": { "zcode": "^1.4.0" },
+    "engines": {
+      "zcode": "^1.4.0"
+    },
     "main": "./extension.mjs",
-    "activationEvents": ["onAvailable"],
+    "activationEvents": [
+      "onAvailable"
+    ],
     "contributes": {
       "commands": [
         {
           "id": "open-dashboard",
-          "title": { "zh-CN": "打开 TPS 监控面板", "en-US": "Open TPS dashboard" }
+          "title": {
+            "zh-CN": "打开 TPS 监控面板",
+            "en-US": "Open TPS dashboard"
+          }
         }
       ],
       "views": [
         {
           "id": "dashboard",
-          "title": { "zh-CN": "TPS 监控", "en-US": "TPS Monitor" },
+          "title": {
+            "zh-CN": "TPS 监控",
+            "en-US": "TPS Monitor"
+          },
           "icon": "activity"
         }
       ]
     }
   },
   "slots": {
-    "composer.status": [{ "id": "tps", "icon": "activity", "target": { "command": "open-dashboard" } }]
+    "composer.status": [
+      {
+        "id": "tps",
+        "icon": "activity",
+        "target": {
+          "command": "open-dashboard"
+        }
+      }
+    ]
   },
   "userConfig": {
     "metrics_url": {
       "title": "Metrics URL",
       "description": "HTTP 接口地址，返回包含 tps/qps 字段的 JSON；留空则使用演示数据。",
       "type": "string",
-      "required": false
+      "required": false,
+      "default": ""
     }
   }
 }

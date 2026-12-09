@@ -246,6 +246,28 @@ function queryTurn(sessionId, opts = {}) {
     const rated = items.filter((i) => i.tokPerSec != null);
     const ratedTokens = rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0);
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
+    // 模型用时 = 各段首 token 等待 + 解码时间之和;工具用时 = 相邻两段之间的空档
+    // (上一段完成 → 下一段请求开始)。与净生成时长不同,两者都包含首字延迟。
+    const timed = items.filter((i) => i.genMs != null);
+    const modelMs = timed.length
+      ? timed.reduce((s, i) => s + i.genMs + (i.ttftMs ?? 0), 0)
+      : null;
+    const ttftValues = items.map((i) => i.ttftMs).filter((v) => Number.isFinite(v));
+    const ttftAvgMs = ttftValues.length
+      ? Math.round(ttftValues.reduce((s, v) => s + v, 0) / ttftValues.length)
+      : null;
+    let toolMs = null;
+    if (timed.length) {
+      let gaps = 0;
+      for (let i = 1; i < items.length; i += 1) {
+        const previous = items[i - 1];
+        const next = items[i];
+        if (previous.completedAt == null || next.genMs == null) continue;
+        const nextStart = next.completedAt - next.genMs - (next.ttftMs ?? 0);
+        gaps += Math.max(0, nextStart - previous.completedAt);
+      }
+      toolMs = gaps;
+    }
     // 总用时(墙钟):提问时刻 → 最后一段完成;提问时刻不可用/不合理时退回首段请求
     // 开始(首 token 时刻 - TTFT)。与净生成时长(genMs,各段纯输出时间之和)互补,
     // 两者之差 ≈ 首字等待 + 段间工具执行等待。
@@ -269,6 +291,9 @@ function queryTurn(sessionId, opts = {}) {
       requests: items.length,
       rated: rated.length,
       ttftMs: items[0].ttftMs, // 本轮第一段的首字延迟
+      ttftAvgMs, // 本轮各段首字延迟的平均值
+      modelMs,
+      toolMs,
       firstAt: items[0].completedAt,
       lastAt: items[items.length - 1].completedAt,
       // 底栏净生成包含所有可计时的请求；速率分子和分母只使用同一组有效样本。
@@ -553,18 +578,23 @@ function fmtNum(n) {
   return n.toLocaleString("en-US");
 }
 
+// 速率展示统一取整:tok/s 不展示小数点
+function fmtRate(n) {
+  return n == null ? "-" : String(Math.round(n));
+}
+
 function formatLine(r) {
   const l = r.latest;
   if (!l) return "暂无已完成的模型请求";
   const t = new Date(l.completedAt).toLocaleTimeString("zh-CN", { hour12: false });
   const parts = [
     // 采样发生在发送消息的瞬间,头条描述的是上一条已完成回复
-    `⚡ ${l.tokPerSec ?? "-"} tok/s(上轮)`,
+    `⚡ ${fmtRate(l.tokPerSec)} tok/s(上轮)`,
     `首字 ${l.ttftMs != null ? (l.ttftMs / 1000).toFixed(1) : "-"}s`,
     `输出 ${fmtNum(l.outputTokens)}${l.reasoningTokens ? `(+${fmtNum(l.reasoningTokens)} 思考)` : ""} tok / 生成 ${l.genMs != null ? (l.genMs / 1000).toFixed(1) : "-"}s`,
   ];
   if (r.session) {
-    parts.push(`近${r.session.samples}次均 ${r.session.avg} / 峰 ${r.session.max}`);
+    parts.push(`近${r.session.samples}次均 ${fmtRate(r.session.avg)} / 峰 ${fmtRate(r.session.max)}`);
     parts.push(`累计 ${fmtCompact(r.session.totalOutput + r.session.totalReasoning)} tok`);
   }
   parts.push(`⏱ ${t}`);
@@ -595,13 +625,13 @@ function formatTurnLine(r, cfg = STATS_CFG) {
   const t = r.turn;
   if (!t) return "暂无本轮请求记录";
   const time = new Date(t.lastAt).toLocaleTimeString("zh-CN", { hour12: false });
-  const rate = `${t.tokPerSec ?? "-"} tok/s`;
+  const rate = `${fmtRate(t.tokPerSec)} tok/s`;
   const head = [`⚡ ${cfg.wrap === "code" ? rate : `**${rate}**`}`];
   const seg = [
     `首字 ${t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) + "s" : "-"}`,
   ];
   if (t.requests > 1) seg.push(`${t.requests} 段`);
-  seg.push(`输出 ${fmtNum(t.totalOutput)}${t.totalReasoning ? `(+${fmtNum(t.totalReasoning)} 思考)` : ""} tok${t.requests > 1 ? ` · 峰 ${t.peak ?? "-"}` : ""}`);
+  seg.push(`输出 ${fmtNum(t.totalOutput)}${t.totalReasoning ? `(+${fmtNum(t.totalReasoning)} 思考)` : ""} tok${t.requests > 1 ? ` · 峰 ${fmtRate(t.peak)}` : ""}`);
   if (r.session) seg.push(`累计 ${fmtCompact(r.session.totalOutput + r.session.totalReasoning)}`);
   seg.push(`净 ${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / 总 ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`);
   if (cfg.clock) seg.push(`⏱ ${time}`);
@@ -617,11 +647,11 @@ function formatTurnTable(r) {
   const time = new Date(t.lastAt).toLocaleTimeString("zh-CN", { hour12: false });
   const head = ["⚡ 本轮", "走势", "首字", "输出", "峰值", "净 / 总", "会话累计", "⏱"];
   const row = [
-    `**${t.tokPerSec ?? "-"}** tok/s`,
+    `**${fmtRate(t.tokPerSec)}** tok/s`,
     t.spark ? `${t.spark}${t.requests > 1 ? ` ×${t.requests}` : ""}` : "—",
     t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) + "s" : "-",
     fmtNum(t.totalOutput) + (t.totalReasoning ? ` +${fmtNum(t.totalReasoning)}思考` : "") + " tok",
-    t.requests > 1 ? String(t.peak ?? "-") : "—",
+    t.requests > 1 ? fmtRate(t.peak) : "—",
     `${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`,
     r.session ? fmtCompact(r.session.totalOutput + r.session.totalReasoning) + " tok" : "-",
     time,
@@ -655,10 +685,10 @@ function buildTurnCard(r) {
       <div>
         <div class="text-small text-muted">本轮速率</div>
         <div style="display:flex;align-items:baseline;gap:6px;">
-          <span class="viz-stat-value tabular-nums">${t.tokPerSec ?? "-"}</span>
+          <span class="viz-stat-value tabular-nums">${fmtRate(t.tokPerSec)}</span>
           <span class="text-small text-muted">tok/s</span>
         </div>
-        <div class="text-small text-muted">${t.requests} 段${t.requests > 1 && t.peak != null ? ` · 峰 ${t.peak}` : ""}</div>
+        <div class="text-small text-muted">${t.requests} 段${t.requests > 1 && t.peak != null ? ` · 峰 ${fmtRate(t.peak)}` : ""}</div>
       </div>
     </div>
     <div style="display:flex;align-items:flex-end;gap:3px;height:40px" role="img" aria-label="本轮各段速率走势">${bars}</div>
@@ -668,7 +698,7 @@ function buildTurnCard(r) {
       ${chip("输出", fmtNum(t.totalOutput) + (t.totalReasoning ? ` +${fmtNum(t.totalReasoning)}思考` : "") + ' <span class="text-small text-muted">tok</span>')}
       ${r.session ? chip("累计", fmtCompact(r.session.totalOutput + r.session.totalReasoning)) : ""}
       ${chip("净 / 总", `${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`)}
-      ${r.session && r.session.avg != null ? chip("近段均", String(r.session.avg)) : ""}
+      ${r.session && r.session.avg != null ? chip("近段均", fmtRate(r.session.avg)) : ""}
       ${chip("时刻", time)}
     </div>
   </div>
@@ -696,9 +726,9 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
         const state = s.status === "generating" ? "生成中" : s.status === "active" ? "活跃" : "空闲";
         const rate =
           s.turn && s.turn.tokPerSec != null
-            ? `本轮 ${s.turn.tokPerSec} tok/s${s.turn.requests > 1 ? `(${s.turn.requests} 段)` : ""}`
+            ? `本轮 ${fmtRate(s.turn.tokPerSec)} tok/s${s.turn.requests > 1 ? `(${s.turn.requests} 段)` : ""}`
             : s.latest && s.latest.tokPerSec != null
-              ? `最近 ${s.latest.tokPerSec} tok/s`
+              ? `最近 ${fmtRate(s.latest.tokPerSec)} tok/s`
               : "暂无速率样本";
         const cum = s.session ? `累计 ${fmtCompact(s.session.totalOutput + s.session.totalReasoning)} tok` : "无数据";
         const t = s.lastAt ? new Date(s.lastAt).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
@@ -735,4 +765,4 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
   }
 }
 
-export { query, queryTurn, querySessions, formatLine, formatTurnLine, formatTurnTable, buildTurnCard, fmtCompact, fmtNum, sparkBars };
+export { query, queryTurn, querySessions, formatLine, formatTurnLine, formatTurnTable, buildTurnCard, fmtCompact, fmtNum, fmtRate, sparkBars };
