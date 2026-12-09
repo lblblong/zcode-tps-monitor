@@ -1,9 +1,10 @@
 {
   "name": "zcode-tps-monitor",
   "version": "0.11.16-wsl.2",
-  "description": "Shows the current session's tok/s live at the bottom of the ZCode Desktop composer; also provides /tps stats, a multi-session dashboard, and MCP tools. Requires ZCode 3.18.2+.",
+  "description": "Whole-turn token rate monitor for ZCode Desktop: live composer tok/s, whole-turn model/tool/TTFT stats, a multi-session dashboard, and WSL remote-workspace support.",
   "author": {
-    "name": "Administrator"
+    "name": "lblblong",
+    "url": "https://github.com/lblblong"
   },
   "license": "MIT",
   "keywords": [
