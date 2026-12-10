@@ -58,11 +58,11 @@
 打开一个 ZCode 工作区，在会话中按顺序执行以下命令，以用户范围安装。
 
 ```text
-/plugin marketplace add lblblong/zcode-tps-monitor#wsl-bridge
+/plugin marketplace add lblblong/zcode-tps-monitor
 /plugin install zcode-tps-monitor@tps-local-marketplace
 ```
 
-也可以在 **设置 → 插件 → 创建 → 添加插件市场** 中填入 `lblblong/zcode-tps-monitor#wsl-bridge`，然后安装 **ZCode TPS Monitor**。 [ZCode 插件文档](https://zcode.z.ai/cn/docs/plugin)
+也可以在 **设置 → 插件 → 创建 → 添加插件市场** 中填入 `lblblong/zcode-tps-monitor`，然后安装 **ZCode TPS Monitor**。 [ZCode 插件文档](https://zcode.z.ai/cn/docs/plugin)
 
 ### 更新
 
@@ -118,7 +118,7 @@
 ## 开发与贡献
 
 ```bash
-git clone --branch wsl-bridge https://github.com/lblblong/zcode-tps-monitor.git
+git clone https://github.com/lblblong/zcode-tps-monitor.git
 cd zcode-tps-monitor
 node --test
 ```

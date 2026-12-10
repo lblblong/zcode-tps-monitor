@@ -58,11 +58,11 @@ The dashboard screenshots use demo data. Click an image to enlarge it.
 Open a workspace in ZCode and run the following commands in a session to install the plugin at user scope.
 
 ```text
-/plugin marketplace add lblblong/zcode-tps-monitor#wsl-bridge
+/plugin marketplace add lblblong/zcode-tps-monitor
 /plugin install zcode-tps-monitor@tps-local-marketplace
 ```
 
-You can also go to **Settings → Plugins → Create → Add marketplace**, enter `lblblong/zcode-tps-monitor#wsl-bridge`, and install **ZCode TPS Monitor**. [ZCode plugin documentation](https://zcode.z.ai/en/docs/plugin)
+You can also go to **Settings → Plugins → Create → Add marketplace**, enter `lblblong/zcode-tps-monitor`, and install **ZCode TPS Monitor**. [ZCode plugin documentation](https://zcode.z.ai/en/docs/plugin)
 
 ### Update
 
@@ -118,7 +118,7 @@ Peak and average rates use valid segments with at least **200 ms** of net genera
 ## Development and contributing
 
 ```bash
-git clone --branch wsl-bridge https://github.com/lblblong/zcode-tps-monitor.git
+git clone https://github.com/lblblong/zcode-tps-monitor.git
 cd zcode-tps-monitor
 node --test
 ```
