@@ -36,7 +36,7 @@ const { DatabaseSync } = await import("node:sqlite");
   // 时间戳用真实纪元毫秒(--current 守卫与提问时刻比较,必须同量纲)
   const T0 = Date.now() - 60000;
   // 速率 = (output + reasoning) / genMs;turn_id 按用户轮次分组,本轮 = 最新 turn_id
-  ins.run("s1", 500, 100, T0 + 1000, T0 + 2000, 800, "t_old");  // gen 1000ms → 600 tok/s(验证思考 token 计入分子)
+  ins.run("s1", 500, 100, T0 + 1000, T0 + 2000, 800, "t_old");  // gen 1000ms → 500 tok/s(output 已含 reasoning,不重复加)
   ins.run("s1", 900, 0, T0 + 2000, T0 + 5000, 700, "t_old");    // gen 3000ms → 300 tok/s
   ins.run("s1", 80, 0, T0 + 6500, T0 + 7000, 450, "t_new");     // gen 500ms  → 160 tok/s(本轮第 1 段)
   ins.run("s1", 20, 0, T0 + 7550, T0 + 7600, 100, "t_new");     // gen 50ms < MIN → 无速率,但计入累计
@@ -74,11 +74,12 @@ test("fmtRate 速率取整:不展示小数点", () => {
   assert.equal(fmtRate(null), "-");
 });
 
-test("速率含思考 token:600 = (500+100)/1s", () => {
+test("provider output 已含思考 token:500 = 500/1s,不再加 reasoning", () => {
   const r = query("s1");
   const first = r.history[0]; // 最早一条
   assert.equal(first.outputTokens, 500);
-  assert.equal(first.tokPerSec, 600);
+  assert.equal(first.reasoningTokens, 100);
+  assert.equal(first.tokPerSec, 500);
 });
 
 test("头条取最近有效样本,且排除无效与非主对话行", () => {
@@ -92,8 +93,8 @@ test("头条取最近有效样本,且排除无效与非主对话行", () => {
 test("窗口统计与会话累计(独立 SUM,不受窗口限制)", () => {
   const r = query("s1");
   assert.equal(r.session.samples, 4);
-  assert.equal(r.session.avg, 315);            // (600+300+160+200)/4
-  assert.equal(r.session.max, 600);
+  assert.equal(r.session.avg, 290);            // (500+300+160+200)/4
+  assert.equal(r.session.max, 500);
   assert.equal(r.session.totalOutput, 1720);   // 500+900+80+20+220(含无效速率行)
   assert.equal(r.session.totalReasoning, 100);
   assert.equal(r.session.requests, 5);         // 5 条 main_turn(sub 不计)
@@ -102,7 +103,7 @@ test("窗口统计与会话累计(独立 SUM,不受窗口限制)", () => {
 test("行文案:上轮标注、思考 token、会话累计", () => {
   const line = formatLine(query("s1"));
   assert.match(line, /\(上轮\)/);
-  assert.match(line, /近4次均 315 \/ 峰 600/);
+  assert.match(line, /近4次均 290 \/ 峰 500/);
   assert.match(line, /累计 1\.8k tok/);         // 1720+100
 });
 

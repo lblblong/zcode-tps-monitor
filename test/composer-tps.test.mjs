@@ -187,7 +187,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   db.prepare("UPDATE model_usage SET reasoning_tokens = ? WHERE session_id = ?").run(400, "sess-wide");
   await current.generate("sess-wide", "final", 123.4);
   assert.match(current.tooltips.get("sess-wide"), /会话统计\s+1 轮 8 步/);
-  assert.match(current.tooltips.get("sess-wide"), /输出速度（TPS）\s+770 tok\/s/);
+  assert.match(current.tooltips.get("sess-wide"), /输出速度（TPS）\s+370 tok\/s/);
   current.setLocale("en-US");
   assert.match(current.tooltips.get("sess-a"), /Session stats\s+2 turns · 4 steps/);
   assert.match(current.tooltips.get("sess-a"), /Model time\s+1\.5s/);
@@ -196,7 +196,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.match(wide, /Model time\s+2m 17s/);
   assert.match(wide, /Tool time\s+0\.0s/);
   assert.match(wide, /Avg TTFT\s+16\.1s/);
-  assert.match(wide, /Output speed \(TPS\)\s+770 tok\/s/);
+  assert.match(wide, /Output speed \(TPS\)\s+370 tok\/s/);
   assert.equal(wide.split("\n").length, 6);
   assert.ok(wide.length <= 200);
 

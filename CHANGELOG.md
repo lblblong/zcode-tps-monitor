@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.18 — 2026-12-11
+
+- **修复 TPS 重复计算思考 token**。provider 的 `output_tokens` 已经包含 `reasoning_tokens`（`raw_usage.totalTokens = inputTokens + outputTokens`，reasoning 是 output 的子集），旧算法把 reasoning 又加进分子，导致速率虚高。现在 TPS 只使用 `output_tokens`；模型用时、工具用时和 TTFT 不受影响。
+- 实测：截图中 44 步的轮次从 `338 tok/s` 修正为 `210 tok/s`；最近一轮从 `341` 修正为 `235`。
+
+## 0.11.17 — 2026-12-11
+
+- **精简为底栏 + 悬停卡片**。移除斜杠命令、钩子、MCP server、多会话监控面板和悬浮窗；只保留 `composer.status` 底栏、整轮悬停卡片，以及槽位必需的唯一 `refresh` 命令。
+
 ## 0.11.16-wsl.4 — 2026-12-09
 
 - **停用后停止桥接轮询**。重载、禁用或更新扩展时，旧实例的定时器不会停：会一直重试并往已失效的上下文写底栏，日志里每 5 秒一条 `slots.update: extension is deactivated`。现在扩展导出 `deactivate()`，停用即清掉待执行的轮询，进行中的那一次也不会再写。

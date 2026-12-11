@@ -53,7 +53,7 @@ The composer status shows:
 | Model time | Sum of each step's time to first token plus decode time. |
 | Tool time | Gaps between adjacent steps: previous step completion to the next step's request start. |
 | Average TTFT | Average time to first token across the turn's steps. |
-| Output speed (TPS) | Total output plus reasoning tokens from valid steps divided by their combined decode time. |
+| Output speed (TPS) | Total provider-reported output tokens from valid steps divided by their combined decode time. Provider output already includes reasoning tokens, so reasoning is not added again. |
 
 Steps with less than 200 ms of net generation do not contribute to TPS. All
 `tok/s` values are rounded to integers; large values use `k/M/B` abbreviations
