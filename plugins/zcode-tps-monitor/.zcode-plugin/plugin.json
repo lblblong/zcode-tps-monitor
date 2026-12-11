@@ -1,10 +1,10 @@
 {
   "name": "zcode-tps-monitor",
-  "version": "0.11.18",
-  "description": "Shows the current session's tok/s in the ZCode composer with a whole-turn hover card.",
+  "version": "0.11.19",
+  "description": "Shows the current session's tok/s in the ZCode composer with a whole-turn hover card and WSL remote-workspace bridging.",
   "description_i18n": {
-    "en": "Shows the current session's tok/s in the ZCode composer with a whole-turn hover card.",
-    "zh-CN": "在 ZCode 输入框底部显示当前会话的 tok/s，并提供一个整轮统计的悬停卡片。"
+    "en": "Shows the current session's tok/s in the ZCode composer with a whole-turn hover card and WSL remote-workspace bridging.",
+    "zh-CN": "在 ZCode 输入框底部显示当前会话的 tok/s 和整轮统计悬停卡片，并桥接 WSL 等远程工作区。"
   },
   "author": {
     "name": "lblblong",

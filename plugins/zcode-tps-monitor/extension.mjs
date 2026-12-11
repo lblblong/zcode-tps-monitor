@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { bridgeLastError, fetchBridgeSessions, pollBridge } from "./scripts/lib/bridge.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
 const compactRates = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
@@ -32,6 +33,17 @@ const english = {
 };
 
 const copyForLocale = (locale) => /^zh(?:[-_]|$)/i.test(locale) ? chinese : english;
+
+// 桥接轮询:取到数据每秒一次;探不到服务(会话主机不是远端、钩子还没跑过)时 5 秒一次
+const BRIDGE_INTERVAL_MS = 1000;
+const BRIDGE_RETRY_MS = 5000;
+
+// 扩展停用(重载/禁用/更新)时停掉桥接轮询:否则旧实例的定时器会一直对着已失效的上下文写底栏
+let stopCurrent = null;
+export function deactivate() {
+  stopCurrent?.();
+  stopCurrent = null;
+}
 
 function durationText(ms, copy) {
   if (ms == null || !Number.isFinite(ms)) return "—";
@@ -145,6 +157,54 @@ export async function activate(ctx) {
     return sessions;
   };
 
+  // 桥接:会话主机(如 WSL)上的数据服务拿不到这里的生成事件,改由扩展按秒轮询。
+  // 工作台里登记的本地会话仍由生成事件驱动,桥接不覆盖它们。
+  let bridgeLanes = [];
+  const bridgeShown = new Map();
+  let bridgeTimer;
+  let stopped = false;
+  stopCurrent = () => {
+    stopped = true;
+    if (bridgeTimer) clearTimeout(bridgeTimer);
+  };
+
+  function showBridge() {
+    if (stopped) return;
+    for (const lane of bridgeLanes) {
+      if (workbench.has(lane.sessionId)) continue;
+      const rate = lane.turn?.tokPerSec ?? lane.latest?.tokPerSec;
+      const text = rate == null ? "— tok/s" : `${rateValue(rate)} tok/s`;
+      const summary = { sessionTurns: lane.turns, turn: lane.turn ?? null };
+      const tooltip = statsTooltip(summary, copy);
+      const previous = bridgeShown.get(lane.sessionId);
+      if (previous?.text === text && previous.tooltip === tooltip) continue;
+      ctx.slots.update("tps", { text, tooltip }, { sessionId: lane.sessionId });
+      bridgeShown.set(lane.sessionId, { text, tooltip });
+    }
+  }
+
+  let lastBridgeError = null;
+  async function pollBridgeTick() {
+    if (stopped) return;
+    const lanes = await fetchBridgeSessions();
+    if (stopped) return;
+    if (lanes) {
+      bridgeLanes = lanes;
+      showBridge();
+      lastBridgeError = null;
+    } else {
+      // 同一个原因每 5 秒重试一次,只在原因变了的时候记一条,免得刷屏
+      const message = String(bridgeLastError());
+      if (message !== lastBridgeError) {
+        lastBridgeError = message;
+        ctx.log.warn(`Could not read the TPS bridge: ${message}`);
+      }
+    }
+    if (stopped) return;
+    bridgeTimer = setTimeout(pollBridgeTick, lanes ? BRIDGE_INTERVAL_MS : BRIDGE_RETRY_MS);
+    bridgeTimer.unref?.();
+  }
+
   show(null);
   ctx.env?.onDidChange?.(({ locale }) => {
     const next = copyForLocale(locale);
@@ -152,11 +212,14 @@ export async function activate(ctx) {
     copy = next;
     show(null);
     for (const sessionId of new Set([...completed.keys(), ...estimates.keys(), ...summaries.keys()])) show(sessionId);
+    showBridge();
   });
 
   // composer.status 必须绑定一个命令;点击状态位时刷新当前会话的悬停统计。
   ctx.commands.register("refresh", ({ scope }) => {
     const sessionId = scope.kind === "session" ? scope.sessionId : [...workbench][0];
+    // 远端会话的数据在会话主机上,重读本地库没有意义:直接用桥接的最新一轮重画
+    if (sessionId && bridgeLanes.some((lane) => lane.sessionId === sessionId)) return showBridge();
     return sessionId ? refreshStats(sessionId) : undefined;
   });
   ctx.workbench.onDidChange(({ sessions }) => restoreVisible(trackWorkbench(sessions)));
@@ -182,4 +245,8 @@ export async function activate(ctx) {
     return refreshStats(sessionId);
   });
   await restoreVisible(trackWorkbench(await ctx.workbench.visibleSessions()));
+  if (pollBridge()) {
+    bridgeTimer = setTimeout(pollBridgeTick, 0);
+    bridgeTimer.unref?.();
+  }
 }

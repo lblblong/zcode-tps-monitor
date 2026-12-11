@@ -4,7 +4,8 @@
 
 A minimal token rate monitor for ZCode Desktop. It shows the current session's
 `tok/s` at the bottom of the composer and a whole-turn statistics card on hover.
-It ships no command directory, hooks, MCP server, or standalone dashboard.
+Remote workspaces such as WSL are bridged through a local-only data service. It
+ships no command directory, MCP server, or standalone dashboard.
 
 ## Features
 
@@ -13,6 +14,10 @@ It ships no command directory, hooks, MCP server, or standalone dashboard.
   saved segment while the turn has no valid sample.
 - **Hover card.** Shows the session's turn/step counts, model time, tool time,
   average TTFT, and whole-turn output speed (TPS).
+- **Remote workspaces (WSL).** When the desktop runs on Windows and the session
+  runs in WSL, a hook on the session host keeps a read-only data service running
+  on `127.0.0.1` and the extension polls it once a second to fill in the composer
+  status and card for remote sessions.
 - **One refresh command.** Clicking the composer status refreshes the current
   session's hover statistics. ZCode's `composer.status` slot must target a
   command, so this is the only command the plugin exposes.
@@ -45,6 +50,38 @@ The composer status shows:
 - the current turn's weighted average after completion
 - the most recent saved segment when the turn has no valid sample
 
+## Remote workspaces (WSL)
+
+With the desktop on Windows and sessions in WSL, ZCode registers only local
+workspace sessions with the desktop extension host: remote sessions produce no
+generation events and the usage database cannot be opened from the desktop. The
+plugin therefore works in two parts:
+
+- **Session host (WSL).** On each prompt, the single `UserPromptSubmit` hook
+  makes sure the data service is running. The service listens on
+  `127.0.0.1:7423` only and serves a read-only `GET /api/sessions`. The hook does
+  not read stdin, print anything, or inject content into the model context.
+- **Desktop (Windows).** The extension polls that endpoint once a second and
+  writes each remote session's whole-turn statistics into the composer status
+  and hover card. Windows reaches the same port in WSL through localhost
+  forwarding, so no addresses or paths need configuring.
+
+**Install the plugin on both sides**: the hook comes from the session host and
+the extension from the desktop. When no data service is reachable, the extension
+falls back to the local usage database. The bridge is on by default under WSL
+and can be overridden:
+
+| Variable | Effect |
+| --- | --- |
+| `TPS_BRIDGE` | `0` / `off` disables the bridge: the hook starts nothing and the desktop reads the local database only. `1` / `on` forces it on. |
+| `TPS_BRIDGE_PORT` | Data service port, default `7423`. |
+| `TPS_BRIDGE_URL` | Desktop polling URL, default `http://127.0.0.1:<port>`. |
+| `ZCODE_USAGE_DB` | Usage database path, default `~/.zcode/cli/db/db.sqlite`. |
+
+The usage database records a request only once it completes, so remote sessions
+have no live estimate: while generating, the status shows the last completed
+request.
+
 ## Rate calculations
 
 | Metric | Calculation |
@@ -65,10 +102,13 @@ without decimal places.
   ZCode database. `ZCODE_USAGE_DB` can override the path.
 - Saves completed per-session rates in the plugin data directory
   (`rates/<session-id>.json`).
-- Includes no hooks, MCP server, slash commands, or dashboard.
-- Makes no outbound network requests.
-- The only command, `refresh`, exists because `composer.status` requires a
-  command target.
+- Includes exactly one minimal `UserPromptSubmit` hook: it only checks and
+  starts the bridge data service on the session host, reads no stdin, prints
+  nothing, and injects nothing into the model context.
+- Includes no slash-command directory, MCP server, or dashboard; `refresh`
+  exists only because `composer.status` requires a command target.
+- Makes no outbound network requests: the bridge only connects to local
+  `127.0.0.1`.
 
 ## Development
 
@@ -78,14 +118,21 @@ cd zcode-tps-monitor
 node --test
 ```
 
-The current suite passes 24/24. Plugin layout:
+The current suite passes 27/27. Plugin layout:
 
 ```text
 plugins/zcode-tps-monitor/
 ├── .zcode-plugin/plugin.json  # extension manifest, command, composer.status slot
-├── extension.mjs              # composer status and hover card
-├── scripts/token-rate.mjs     # usage database query and whole-turn stats
-└── scripts/lib/session.mjs    # session-state compatibility layer
+├── extension.mjs              # composer status, hover card, bridge polling
+├── hooks/
+│   ├── hooks.json             # the single UserPromptSubmit hook
+│   └── prompt-submit.mjs      # keeps the data service running; no output
+└── scripts/
+    ├── token-rate.mjs         # usage database query and whole-turn stats
+    ├── data-server.mjs        # bridge data service (127.0.0.1 only)
+    └── lib/
+        ├── bridge.mjs         # shared flags, process spawn, fetch
+        └── session.mjs        # session-state compatibility layer
 ```
 
 ## License

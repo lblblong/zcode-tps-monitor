@@ -1,0 +1,20 @@
+{
+  "description": "zcode-tps-monitor: 在会话主机上确保桥接数据服务在运行",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "process",
+            "command": "node",
+            "args": [
+              "${ZCODE_PLUGIN_ROOT}/hooks/prompt-submit.mjs"
+            ],
+            "timeoutMs": 3000,
+            "statusMessage": "zcode-tps-monitor: 确认数据服务…"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.19 — 2026-12-11
+
+- **恢复 WSL 桥接（最小实现）**。0.11.17 精简时把桥接一起删掉了，桌面端在 Windows、会话在 WSL 时读不到数据。现在补回最小的一套：桌面端扩展按秒轮询 `127.0.0.1:7423` 的 `/api/sessions`；会话主机上新增只读数据服务 `scripts/data-server.mjs`，以及一个极小的 `UserPromptSubmit` 钩子——只在每次提问时确认服务在跑，不读 stdin、不输出、不注入上下文。大屏、MCP、斜杠命令和截图仍保持删除。
+- **桥接轮询随停用停止**。扩展导出 `deactivate()`，重载或禁用时清掉待执行的轮询，不再对已失效的上下文写底栏。
+- **测试**：补回桥接用例（开关、钩子拉起服务、`/api/sessions` 应答、扩展写入与停用），共 27 个用例。
+
 ## 0.11.18 — 2026-12-11
 
 - **修复 TPS 重复计算思考 token**。provider 的 `output_tokens` 已经包含 `reasoning_tokens`（`raw_usage.totalTokens = inputTokens + outputTokens`，reasoning 是 output 的子集），旧算法把 reasoning 又加进分子，导致速率虚高。现在 TPS 只使用 `output_tokens`；模型用时、工具用时和 TTFT 不受影响。
