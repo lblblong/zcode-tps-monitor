@@ -1,168 +1,25 @@
-# zcode-tps-monitor
+# zcode-tps-monitor（精简版）
 
-项目介绍、安装与使用说明见[仓库首页 README](../../README.md)。本文件面向插件内部结构与开发测试。
+只在 ZCode 输入框底部显示当前会话的 `tok/s`，悬停显示整轮统计。项目介绍见[仓库 README](../../README.md)。
 
-## 效果预览
+## 结构
 
-**① 输入框底栏**要求 ZCode 桌面端 3.18.2 或更高版本。插件自动在上下文用量圆环左边显示当前会话的速率。生成中的值为流式估算，完成后显示本轮均速（本轮无有效样本时回退到最近一段读数），读数会按会话保存。
-
-**② 多会话实时大屏**(每会话一条泳道,点击聚焦详情):
-
-![多会话监控大屏](docs/effect-dashboard-v3.png)
-
-**③ 桌面悬浮窗(可选)**:macOS 置顶小窗(常规/单行两种形态)、Windows 文字悬浮条:
-
-| macOS 常驻小窗 | macOS 单行模式(`?style=line`) |
-|---|---|
-| ![macOS 悬浮窗](docs/effect-overlay-macos.png) | ![单行悬浮](docs/effect-overlay-line.png) |
-
-## 配置
-
-手动查询的格式可在 `~/.zcode/tps-monitor.config.json` 设置。
-
-```json
-{
-  "statsFormat": {
-    "wrap": "quote",
-    "sep": "dot",
-    "clock": true,
-    "spark": true,
-    "sparkMax": 4
-  }
-}
+```text
+.zcode-plugin/plugin.json  # 扩展清单:唯一命令 refresh + composer.status 槽位
+extension.mjs              # 底栏状态与悬停卡片
+scripts/token-rate.mjs     # 只读 usage 数据库,计算整轮模型/工具/TTFT/TPS
+scripts/lib/session.mjs    # 会话解析与历史状态兼容层
 ```
 
-| 键 | 取值 | 说明 |
-|---|---|---|
-| `statsFormat.wrap` | `quote` / `code` / `plain` / `italic` | 单行包裹:引用块(默认,速率加粗)/ 行内代码胶囊(等宽+底色,不加粗)/ 裸行 / 斜体 |
-| `statsFormat.sep` | `dot` / `bar` | 单行分隔符:`·`(默认)/ `│` |
-| `statsFormat.clock` | `true` / `false` | 行尾 ⏱ 时刻 |
-| `statsFormat.spark` | `true` / `false` | 桌面卡片走势条(默认开);`sparkMax` 限段数(1–8,默认 4) |
+## 说明
 
-底栏统计、语言和数字规则见[仓库 README](../../README.md#使用)。
+- `composer.status` 槽位的 `target` 必须是本扩展声明的命令，因此保留了唯一的 `refresh` 命令；点击状态位会重新读取当前会话统计。
+- 没有 `commands/` 斜杠命令、`hooks/`、`.mcp.json` 或监控面板。
+- 不发起外部网络请求；只读 `~/.zcode/cli/db/db.sqlite`，完成速率保存在插件数据目录的 `rates/`。
+- 悬停卡片用纯文本空格对齐：顶部会话轮数/步数，下面四行是模型用时、工具调用用时、首 token 平均（TTFT）和输出速度（TPS）。
 
-## 能力一览
-
-| 形态 | 入口 | 说明 |
-|---|---|---|
-| 原生底栏 | `extension.mjs` | 订阅生成速率，按会话更新 ZCode 的 `composer.status`（空闲默认显示本轮均速），并保存完成请求的速率 |
-| 远程桥接 | `scripts/lib/bridge.mjs` | 桌面端与 usage 库分处两岸时(WSL 等):钩子拉起大屏服务(仅监听 127.0.0.1),扩展按秒轮询 `/api/sessions`,把远端会话的速率与首字延迟按会话写进底栏;WSL 里默认开启,`TPS_BRIDGE` 显式开关 |
-| 手动统计 | `scripts/token-rate.mjs` | 查询已写入数据库的本轮和会话用量 |
-| 会话状态 | `hooks/session-start.mjs`、`hooks/prompt-submit.mjs` | 记录会话与提问时间，供手动查询和大屏使用 |
-| 自检 | `/tps-doctor`(`scripts/doctor.mjs`) | 检查 Node 版本、数据库与表结构、状态/配置文件、大屏进程;`--json` 可编程消费 |
-| 实时大屏 | `dashboard/server.mjs` | **多会话**浏览器监控面板(0.10.0):左栏每个会话一条泳道(生成中/活跃/空闲三态、迷你走势、即时速率、终身累计),右侧点击聚焦的会话详情与全量速率曲线,每秒刷新;`/zcode-tps-monitor:dashboard` 拉起,或手动运行 |
-| 全会话总览 | `token-rate.mjs --sessions` | 一行一会话的命令行总览(速率/累计/状态),与 `/tps` 命令集成 |
-| 悬浮条 | `dashboard/overlay.ps1` | Windows 桌面常驻文字悬浮条 |
-| 悬浮窗(macOS) | `dashboard/overlay/start-macos.sh` | 一键启动置顶常驻小窗:自动探测并以 nohup 拉起 17873 悬浮窗服务 → 未编译则现编译 → 前台运行 OverlayPanel;页面每秒刷新(生成中/空闲/无数据三态),面板 URL 参数可选(默认 `http://127.0.0.1:17873/`) |
-| 斜杠命令 | `/zcode-tps-monitor:tps` | 即时快照;`/zcode-tps-monitor:tps 10` 采样观察 10 秒 |
-| MCP 工具 | `tps_snapshot` / `tps_watch` | stdio MCP server(`mcp/tps-server.mjs`),供 agent 程序化取数 |
-| Stop 钩子 | `hooks/stop.mjs` | 更新本会话的状态文件，保留提问时间戳 |
-| 统计格式配置 | `~/.zcode/tps-monitor.config.json` | `statsFormat` 用于手动查询的文本和卡片样式 |
-
-## 数据源
-
-### Token 速率(真实,默认开启)
-
-由钩子读取 ZCode usage 数据库(`model_usage` 表)计算,可手动验证:
+## 测试
 
 ```bash
-node scripts/token-rate.mjs                  # 最近一次请求 + 会话统计
-node scripts/token-rate.mjs --turn --current # 最新一问(本问)即时统计,本问无数据时不输出
-node scripts/token-rate.mjs --json           # JSON
-```
-
-可设置 `ZCODE_SESSION_ID` 环境变量只统计当前会话(钩子已自动设置)。未显式指定会话时按:钩子全局状态文件里 cwd 与当前目录一致的显式记录(用户本人发消息时记下,同目录多会话——主会话与子代理 actor 并存——也不串)→ 当前工作目录查 usage 库 `session` 表(并发会话天然隔离)→ 钩子全局状态文件 → 全局最新完成请求;提问时刻(`--current` 守卫依据)优先读本会话分状态文件(`~/.zcode/tps-monitor.sessions/<id>.json`)。
-
-数据库路径默认按用户主目录解析(`~/.zcode/cli/db/db.sqlite`,Windows 同理),可用 `ZCODE_USAGE_DB` 环境变量覆盖;以只读方式打开 WAL 库,不影响运行中的客户端。
-
-### 业务 TPS(demo / remote)
-
-- **demo(默认)**:内置模拟数据(随机游走,数值连续逼真),开箱即可看到效果。
-- **remote(真实)**:在 **设置 → 插件管理 → zcode-tps-monitor** 中配置 `metrics_url`,
-  指向任何返回 JSON 的指标接口。字段兼容(支持最多三层嵌套):
-  - 吞吐:`tps` / `qps` / `throughput` / `transactionsPerSecond`
-  - 延迟:`p50` / `p95` / `p99`(或 `latency_p50` 等)
-  - 错误率:`error_rate` / `errorRate` / `err_rate`
-
-  例:`{"data":{"tps":1240,"p50":11,"p95":28,"p99":46,"error_rate":0.05}}`
-
-## 开发与测试
-
-```bash
-# 实时大屏(默认 http://127.0.0.1:7423;空闲 180 分钟自退,--idle-exit 0 关闭)
-node dashboard/server.mjs
-node dashboard/server.mjs --port 8080
-node dashboard/server.mjs --idle-exit 30
-TPS_URL=http://host/metrics node dashboard/server.mjs   # 接真实数据源
-
-# macOS 悬浮窗(置顶常驻;一键:探测/拉起 17873 服务 → 未编译则现编译 → 前台运行面板)
-bash dashboard/overlay/start-macos.sh                   # 默认面板 http://127.0.0.1:17873/
-bash dashboard/overlay/start-macos.sh http://127.0.0.1:17873/   # 显式指定面板 URL
-node dashboard/overlay/server.mjs --port 17873 --idle-exit 480 # 服务单独调参(空闲 8h 自退,0 = 常驻)
-
-# 自检
-node scripts/doctor.mjs             # 人类可读(❌ 项给出修复建议)
-node scripts/doctor.mjs --json      # JSON,失败时退出码 1
-
-# 业务 TPS 采集 CLI
-node scripts/collect.mjs            # 人类可读快照
-node scripts/collect.mjs --json     # JSON
-node scripts/collect.mjs --watch 5  # 采样 5 秒
-
-# 单元测试(仓库根目录;临时库夹具,不读真实数据)
 node --test
 ```
-
-```bash
-# MCP server 冒烟
-printf '%s\n' \
-  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"manual","version":"0"}}}' \
-  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-  | node mcp/tps-server.mjs
-```
-## 目录结构
-
-```
-zcode-tps-monitor/
-├── .zcode-plugin/plugin.json   # 插件清单(name / userConfig)
-├── .claude-plugin/plugin.json  # 兼容清单
-├── extension.mjs              # ZCode 输入框底栏
-├── .mcp.json                   # MCP server 注册(${ZCODE_PLUGIN_ROOT})
-├── commands/tps.md             # /zcode-tps-monitor:tps
-├── commands/dashboard.md       # /zcode-tps-monitor:dashboard
-├── commands/tps-doctor.md      # /zcode-tps-monitor:tps-doctor
-├── hooks/hooks.json            # 钩子注册(SessionStart + UserPromptSubmit + Stop)
-├── hooks/session-start.mjs     # 会话启动:记录会话 ID(分文件+全局)
-├── hooks/prompt-submit.mjs     # 每轮:记录提问时刻(分文件+全局)
-├── hooks/stop.mjs              # 只维护本会话分状态文件并保留 promptTs
-├── mcp/tps-server.mjs          # stdio MCP server
-├── dashboard/
-│   ├── server.mjs              # HTTP 服务(页面 + /api/metrics + /api/sessions 多会话泳道)
-│   ├── index.html              # 多会话大屏(每会话一条泳道 + 聚焦详情,纯原生无依赖)
-│   ├── overlay.ps1             # Windows 悬浮条
-│   └── overlay/                # macOS 悬浮窗(置顶常驻,可选)
-│       ├── server.mjs          # 悬浮窗服务(端口 17873,按 --cwd 锁定会话)
-│       ├── overlay.html        # 悬浮窗页面(每秒刷新,生成中/空闲/无数据三态)
-│       ├── OverlayPanel.swift  # 置顶面板(.floating 层级、跨所有空间、不抢焦点)
-│       ├── build-macos.sh      # swiftc 编译 OverlayPanel.app(需 Xcode Command Line Tools)
-│       └── start-macos.sh      # 一键启动:拉起服务 → 编译(如需)→ 前台运行面板
-├── scripts/
-│   ├── token-rate.mjs          # token 速率 CLI(--turn/--sessions/--card/--table/--json)
-│   ├── collect.mjs             # 业务 TPS CLI 入口
-│   ├── doctor.mjs              # 自检(人类可读 / --json)
-│   ├── lib/collect-core.mjs    # 采集核心(CLI/MCP 共用,零依赖)
-│   └── lib/session.mjs         # 会话解析(cwd → session 表)与状态文件读写(共用)
-└── docs/
-    ├── effect-turn-card-2x.png           # 回复结尾统计卡片(桌面端 Gen UI)
-    ├── effect-dashboard-v3.png  # 多会话大屏
-    ├── effect-overlay-macos.png       # macOS 悬浮窗(常规)
-    └── effect-overlay-line.png        # macOS 悬浮窗(单行模式)
-```
-
-## 修改后生效
-
-在 **设置 → 插件管理** 中重新安装/刷新插件,并重开会话使钩子重新注册。要求 Node ≥ 22.5(需内置 `node:sqlite`)。
-
-## License
-
-[MIT](../../LICENSE)

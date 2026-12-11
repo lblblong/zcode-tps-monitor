@@ -47,8 +47,6 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     const display = new Map();
     const tooltips = new Map();
     const commands = new Map();
-    const views = new Map();
-    const opened = [];
     let select, receive, changeLocale;
     await activate({
       extension: { dataPath: join(root, "data") },
@@ -60,10 +58,6 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
         },
       },
       commands: { register(id, run) { commands.set(id, run); } },
-      views: {
-        register(id, view) { views.set(id, view); },
-        async open(id, scope) { opened.push({ id, scope }); },
-      },
       slots: {
         update(id, { text, tooltip }, scope) {
           display.set(scope.sessionId ?? scope, text);
@@ -80,8 +74,6 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       display,
       tooltips,
       commands,
-      views,
-      opened,
       setLocale: (locale) => changeLocale({ locale }),
       switchTo: (id) => select({ sessions: [{ sessionId: id }] }),
       generate: (id, phase, rate) => receive({ sessionId: id, requestId: "request-1", phase, outputTokensPerSecond: rate }),
@@ -106,21 +98,17 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.match(current.tooltips.get("sess-a"), /Tool time\s+0\.6s/);
   assert.match(current.tooltips.get("sess-a"), /Avg TTFT\s+0\.6s/);
   assert.match(current.tooltips.get("sess-a"), /Output speed \(TPS\)\s+—/);
-  assert.match(current.tooltips.get("app"), /Open TPS monitor →$/);
+  assert.ok(current.commands.has("refresh"), "composer.status target command is registered");
   current.setLocale("zh-TW");
   assert.match(current.tooltips.get("sess-a"), /模型用时\s+1\.2秒/);
-  assert.equal(current.views.get("dashboard").entry, "./dashboard/index.html");
-  await current.commands.get("open-dashboard")({ scope: { kind: "session", sessionId: "sess-a" } });
-  assert.deepEqual(current.opened, [{ id: "dashboard", scope: { sessionId: "sess-a" } }]);
   writeFileSync(join(root, "sessions", "sess-a.json"), JSON.stringify({ ts: now, promptTs: now - 1800 }));
   addMessage.run("sess-a", JSON.stringify({ role: "user" }));
   await current.generate("sess-a", "streaming", 42.1);
   assert.equal(current.display.get("sess-a"), "42 tok/s");
   const waiting = current.tooltips.get("sess-a");
-  assert.match(waiting, /会话统计\s+2 轮 — 步/);
-  assert.match(waiting, /模型用时\s+—/);
-  assert.match(waiting, /工具调用用时\s+—/);
-  assert.match(waiting, /首 token 平均（TTFT）\s+—/);
+  // 没有钩子也能工作:生成中沿用上一轮已完成的卡片,结束后再刷新为新一轮。
+  assert.match(waiting, /会话统计\s+1 轮 2 步/);
+  assert.match(waiting, /模型用时\s+1\.2秒/);
   assert.match(waiting, /输出速度（TPS）\s+—/);
   addRequest.run("sess-a", 1500, now - 1600, now - 1401, 200, "turn-2"); // 199 ms：仅计总量和耗时
   addRequest.run("sess-a", 80, now - 1300, now - 1100, 60, "turn-2"); // 200 ms：有效，400 tok/s
@@ -158,7 +146,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(current.display.get("sess-large"), `${text} tok/s`);
   }
   current.setLocale("en-GB");
-  assert.match(current.tooltips.get("sess-large"), /Session stats\s+0 turns · — steps/);
+  assert.match(current.tooltips.get("sess-large"), /Session stats\s+— turns · — steps/);
   assert.match(current.tooltips.get("sess-large"), /Output speed \(TPS\)\s+—/);
   await current.switchTo("sess-b");
   assert.match(current.tooltips.get("sess-b"), /Session stats\s+0 turns · — steps/);
@@ -175,8 +163,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.match(tooltip, /工具调用用时\s+0\.0秒/);
   assert.match(tooltip, /首 token 平均（TTFT）\s+0\.2秒/);
   assert.match(tooltip, /输出速度（TPS）\s+3B tok\/s/);
-  assert.match(tooltip, /📊 点击打开监控面板 →$/);
-  assert.equal(tooltip.split("\n").length, 8);
+  assert.equal(tooltip.split("\n").length, 6);
   assert.ok(tooltip.length <= 200);
 
   const localized = await load("3.19.0", "sess-large", "en-US");
@@ -186,8 +173,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.match(english, /Tool time\s+0\.0s/);
   assert.match(english, /Avg TTFT\s+0\.2s/);
   assert.match(english, /Output speed \(TPS\)\s+3B tok\/s/);
-  assert.match(english, /📊 Open TPS monitor →$/);
-  assert.equal(english.split("\n").length, 8);
+  assert.equal(english.split("\n").length, 6);
   assert.ok(english.length <= 200);
   await localized.generate("sess-large", "streaming", 2_500_000_000);
   assert.doesNotMatch(localized.tooltips.get("sess-large"), /Live estimate/);
@@ -211,8 +197,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.match(wide, /Tool time\s+0\.0s/);
   assert.match(wide, /Avg TTFT\s+16\.1s/);
   assert.match(wide, /Output speed \(TPS\)\s+770 tok\/s/);
-  assert.match(wide, /📊 Open TPS monitor →$/);
-  assert.equal(wide.split("\n").length, 8);
+  assert.equal(wide.split("\n").length, 6);
   assert.ok(wide.length <= 200);
 
   const system = await load("3.18.2", "sess-b", null);
